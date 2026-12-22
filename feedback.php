@@ -3,46 +3,72 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/security.php';
 
-$errors = [];
-$success = false;
-
-$name = '';
-$email = '';
-$ratingRaw = '';
-$rating = null;
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $token = (string) filter_input(INPUT_POST, 'token');
-    if (!isValidToken($token)) {
-        http_response_code(403);
-        exit('Permintaan tidak sah.');
-    }
-
+function collectFeedbackInput(): array
+{
     $name = trim((string) filter_input(INPUT_POST, 'name'));
     $email = trim((string) filter_input(INPUT_POST, 'email'));
     $ratingRaw = trim((string) filter_input(INPUT_POST, 'rating'));
+    $captcha = trim((string) filter_input(INPUT_POST, 'captcha'));
+    $token = (string) filter_input(INPUT_POST, 'token');
+
     $rating = filter_input(INPUT_POST, 'rating', FILTER_VALIDATE_INT, [
         'options' => ['min_range' => 1, 'max_range' => 5],
     ]);
 
-    if ($name === '' || mb_strlen($name) > 50) {
-        $errors[] = 'Isi nama (tidak melebihi 50 aksara).';
+    return [
+        'token' => $token,
+        'name' => $name,
+        'email' => $email,
+        'ratingRaw' => $ratingRaw,
+        'rating' => $rating,
+        'captcha' => $captcha,
+    ];
+}
+
+function validateFeedback(array $data): array
+{
+    $messages = [];
+
+    if ($data['name'] === '' || mb_strlen($data['name']) > 50) {
+        $messages[] = 'Isi nama (tidak melebihi 50 aksara).';
     }
 
-    if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-        $errors[] = 'Masukkan alamat e-mel yang sah.';
+    if ($data['email'] === '' || filter_var($data['email'], FILTER_VALIDATE_EMAIL) === false) {
+        $messages[] = 'Masukkan alamat e-mel yang sah.';
     }
 
-    if (!is_int($rating)) {
-        $errors[] = 'Beri penilaian dari 1 hingga 5.';
+    if (!is_int($data['rating'])) {
+        $messages[] = 'Beri penilaian dari 1 hingga 5.';
     }
 
-    $captchaAnswer = trim((string) filter_input(INPUT_POST, 'captcha'));
-    if (!isCorrectCaptcha($captchaAnswer)) {
-        $errors[] = 'Jawapan CAPTCHA salah.';
+    if (!isCorrectCaptcha($data['captcha'])) {
+        $messages[] = 'Jawapan CAPTCHA salah.';
     }
 
-    $success = ($errors === []);
+    return $messages;
+}
+
+$input = [
+    'token' => '',
+    'name' => '',
+    'email' => '',
+    'ratingRaw' => '',
+    'rating' => null,
+    'captcha' => '',
+];
+$errors = [];
+$submittedOk = false;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $input = collectFeedbackInput();
+
+    if (!isValidToken($input['token'])) {
+        http_response_code(403);
+        exit('Permintaan tidak sah.');
+    }
+
+    $errors = validateFeedback($input);
+    $submittedOk = ($errors === []);
 }
 ?>
 <!DOCTYPE html>
@@ -54,34 +80,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
     <h1>Maklum Balas Kursus</h1>
 
-    <?php if ($success): ?>
+    <?php if ($submittedOk): ?>
         <p>
-            Terima kasih, <?= escape($name) ?> (<?= escape($email) ?>).
-            Penilaian anda: <?= (int) $rating ?>.
+            Terima kasih, <?= escape($input['name']) ?> (<?= escape($input['email']) ?>).
+            Penilaian anda: <?= (int) $input['rating'] ?>.
         </p>
     <?php else: ?>
-        <?php foreach ($errors as $error): ?>
-            <p style="color: red;"><?= escape($error) ?></p>
+        <?php foreach ($errors as $msg): ?>
+            <p style="color: red;"><?= escape($msg) ?></p>
         <?php endforeach; ?>
 
-        <form method="post">
+        <form method="post" novalidate>
             <input type="hidden" name="token" value="<?= escape(csrfToken()) ?>">
 
             <p>
                 Nama:
-                <input name="name" value="<?= escape($name) ?>">
+                <input type="text" name="name" value="<?= escape($input['name']) ?>">
             </p>
             <p>
                 E-mel:
-                <input type="email" name="email" value="<?= escape($email) ?>">
+                <input type="text" name="email" value="<?= escape($input['email']) ?>">
             </p>
             <p>
                 Penilaian (1-5):
-                <input name="rating" value="<?= escape($ratingRaw) ?>">
+                <input type="text" name="rating" value="<?= escape($input['ratingRaw']) ?>">
             </p>
             <p>
                 Berapakah <?= escape(newCaptcha()) ?>?
-                <input name="captcha">
+                <input type="text" name="captcha">
             </p>
             <button type="submit">Hantar</button>
         </form>
